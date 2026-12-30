@@ -24,15 +24,21 @@ It was made for the **Lenco LS-15** and its *VINYL STREAM* mode, and has only be
 - Windows 11. Windows 10 version 2004 or later has the same Bluetooth audio feature, but is untested.
 - A Bluetooth adapter that works with Windows
 
-## Build
+## Download
 
-There is no ready-made download yet. You don't need to install anything to build it, because the compiler comes with Windows. Download this repository and run this in its folder:
+Get `TurntableReceiver.exe` from the [latest release](https://github.com/RubenDijkhof/turntable-receiver/releases/latest). There is no installer: put it in a folder of its own, where it may save its settings, so not in `Program Files`.
+
+The app is not signed, so Windows may warn about an unknown publisher. If you would rather not run it, you can build it yourself.
+
+## Build it yourself
+
+You don't need to install anything, because the compiler comes with Windows. Download this repository and run this in its folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-This creates `TurntableReceiver.exe`. Keep it in a folder where it may save its settings, so not in `Program Files`.
+This creates `TurntableReceiver.exe` in the same folder.
 
 ## First use
 
@@ -82,6 +88,8 @@ The **Activity** list in settings shows what happened. It can include Bluetooth 
 
 Windows receives and plays the audio through its [`AudioPlaybackConnection`](https://learn.microsoft.com/en-us/windows/apps/develop/media-playback/enable-remote-audio-playback) feature. The app waits for the turntable to connect, as a real speaker does.
 
----
+## License
+
+[MIT](LICENSE)
 
 This project is not affiliated with or endorsed by Lenco.
