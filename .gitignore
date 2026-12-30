@@ -1,0 +1,5 @@
+# Built by build.ps1
+*.exe
+
+# Your own settings; contains the Bluetooth address of your turntable
+turntable.txt
