@@ -134,7 +134,7 @@ class MainWindow
         {
             if (showingVolume || entry == null) return;
             entry.Volume = (float)(volume.Value / 100);
-            if (entry.Muted) entry.Muted = false;
+            if (entry.MutedInWindows && entry.Volume > 0) entry.Muted = false;
             ShowVolume();
         };
         OnSwitch(startSwitch, ChangeAutostart);
@@ -351,7 +351,7 @@ class MainWindow
         else if (item.SetupAddress != 0) { title = "Almost there"; text = item.Name; button = "Finish setup"; }
         else if (wanted && IsOpen && side.Ended) { title = "Side finished"; text = "Lift the needle or flip the record"; button = "Disconnect"; }
         else if (wanted && IsOpen) { title = playing ? "Now playing" : "Connected"; text = playing ? item.Name : "Drop the needle on " + item.Name; button = "Disconnect"; }
-        else if (wanted) { title = "Waiting for turntable"; text = "Switch " + item.Name + " to VINYL STREAM"; button = "Stop waiting"; }
+        else if (wanted) { title = "Waiting for turntable"; text = "Switch " + item.Name + " out of VINYL STREAM and back"; button = "Stop waiting"; }
         else { title = "Ready when you are"; text = item.Name; button = "Connect"; }
 
         status.Text = title;
@@ -413,7 +413,7 @@ class MainWindow
 
     void MeterTick()
     {
-        if (entry != null && !entry.IsActive) { entry = null; ShowVolume(); }
+        if (entry != null && !entry.IsActive && !entry.MutedInWindows) { entry = null; ShowVolume(); }
         float peak = entry == null ? 0 : entry.Peak;
         quietTicks = peak > Audible ? 0 : quietTicks + 1;
         CheckSide(peak);
@@ -794,6 +794,7 @@ class MainWindow
     void SoundStopped()
     {
         meter.Stop();
+        if (entry != null && entry.Muted && !entry.MutedInWindows) entry.Muted = false;  // so the next connection is not silent
         entry = null;
         quietTicks = 1000;
         side.Reset();
@@ -823,14 +824,7 @@ class MainWindow
                 Log("Listening. If nothing happens, switch the turntable out of VINYL STREAM and back.");
                 return;
             }
-            if (IsOpen) return;
-            var current = connection;
-            Log("The turntable did not connect by itself. Calling it from the PC...");
-            var result = await Async.Of(current.OpenAsync());
-            if (connection != current) return;
-            if (result.Status != AudioPlaybackConnectionOpenResultStatus.Success)
-                Log("Not connected yet: " + result.Status +
-                    (result.ExtendedError != null ? " (0x" + result.ExtendedError.HResult.ToString("X8") + ")" : ""));
+            // Never call the turntable from here: the LS-15 then connects but sends no sound.
         }
         catch (Exception ex)
         {
@@ -862,7 +856,7 @@ class MainWindow
             ShowVolume();  // it may have been changed in the Windows mixer
         }
         bool present = sources.Items.Cast<SourceItem>().Any(x => x.Id == wantedId);
-        if (present && !IsOpen && !opening && --retryIn <= 0) Connect();
+        if (present && connection == null && !opening && --retryIn <= 0) Connect();
     }
 
     void Shutdown()

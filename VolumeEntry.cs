@@ -13,10 +13,12 @@ class VolumeEntry
     ISessionControl control;
     ISimpleVolume volume;
     IMeter meter;
+    static float levelBeforeMute = 1;
 
-    // Returns null while the source is not sending sound.
+    // Returns null while the source is not sending sound, unless Windows stopped it because of a mute.
     public static VolumeEntry Find(string sourceId)
     {
+        VolumeEntry silenced = null;
         IDeviceCollection devices;
         int count;
         var all = (IDeviceEnumerator)new DeviceEnumerator();
@@ -37,14 +39,17 @@ class VolumeEntry
                 int state;
                 if (sessions.GetSession(j, out s) != 0) continue;
                 var c = (ISessionControl)s;
-                if (c.GetState(out state) != 0 || state != 1 || c.GetSessionIdentifier(out id) != 0 || !BelongsTo(id, sourceId)) continue;
+                if (c.GetState(out state) != 0 || state == 2 || c.GetSessionIdentifier(out id) != 0 || !BelongsTo(id, sourceId)) continue;
+                var found = new VolumeEntry { control = c, volume = (ISimpleVolume)s, meter = (IMeter)s };
+                if (state != 1 && !found.MutedInWindows) continue;
                 var none = Guid.Empty;
                 c.SetDisplayName(Name, ref none);
                 c.SetIconPath(Assembly.GetExecutingAssembly().Location + ",-32512", ref none);
-                return new VolumeEntry { control = c, volume = (ISimpleVolume)s, meter = (IMeter)s };
+                if (state == 1) return found;
+                silenced = found;
             }
         }
-        return null;
+        return silenced;
     }
 
     // The entry's id ends with the hidden recording device it plays, which names the Bluetooth source.
@@ -70,10 +75,26 @@ class VolumeEntry
         set { var none = Guid.Empty; volume.SetMasterVolume(Math.Max(0, Math.Min(1, value)), ref none); }
     }
 
+    // The real Windows mute, for example from the volume mixer. It stops the whole Bluetooth stream.
+    public bool MutedInWindows { get { int m; return volume.GetMute(out m) == 0 && m != 0; } }
+
+    // Mutes with the volume level instead, so the stream keeps running.
     public bool Muted
     {
-        get { int m; return volume.GetMute(out m) == 0 && m != 0; }
-        set { var none = Guid.Empty; volume.SetMute(value ? 1 : 0, ref none); }
+        get { return MutedInWindows || Volume == 0; }
+        set
+        {
+            float now = Volume;
+            if (value)
+            {
+                if (now > 0) levelBeforeMute = now;
+                Volume = 0;
+                return;
+            }
+            var none = Guid.Empty;
+            if (now == 0) Volume = Math.Max(0.1f, levelBeforeMute);
+            volume.SetMute(0, ref none);
+        }
     }
 
     // Windows audio interfaces; unused methods only hold their place in the table.

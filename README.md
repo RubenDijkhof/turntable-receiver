@@ -70,7 +70,8 @@ It does not connect to the internet.
 | Problem | Try this |
 |---|---|
 | No pairing request | Check that you restarted the PC after step 1, and that other speakers and headphones are off. |
-| Connected, but no sound | Switch the turntable out of its streaming mode and back. The LS-15 stayed silent when the PC started the connection instead of the turntable. |
+| Connected, but no sound | Switch the turntable out of its streaming mode and back. The LS-15 only sends sound when it makes the connection itself. |
+| Sound stops after muting in the Windows volume mixer | Click the mute button in the app to unmute. Windows stops the stream while it is muted there, so the sound can take a few seconds to return. |
 | Setup doesn't finish | Keep the turntable in its streaming mode and click **Finish setup**. |
 | Alert comes too early | Lifting the needle, or a very quiet passage of about 25 seconds, looks the same as the end of a side. You can turn the alert off in settings. |
 
@@ -82,7 +83,7 @@ The **Activity** list in settings shows what happened. It can include Bluetooth 
 |---|---|
 | `TurntableReceiver.cs` | Startup, Bluetooth device type and audio service |
 | `MainWindow.cs`, `MainWindow.xaml` | The window, pairing and connection |
-| `VolumeEntry.cs` | Finds and names the turntable in the Windows volume mixer |
+| `VolumeEntry.cs` | Finds and names the turntable in the Windows volume mixer, volume and mute |
 | `SideEnd.cs` | Detects the end of a record side |
 | `Tray.cs` | Tray icon and menu |
 
