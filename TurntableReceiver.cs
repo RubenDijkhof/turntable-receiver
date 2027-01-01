@@ -58,6 +58,7 @@ static class Program
         Console.WriteLine("Radio: " + Identity.Describe());
         Console.WriteLine("Discoverable: " + Native.BluetoothIsDiscoverable(IntPtr.Zero));
         Console.WriteLine("Override present: " + Identity.IsApplied);
+        Console.WriteLine("Speaker mode: " + Identity.Mode);
         var found = Task.Run(async () =>
             await Async.Of(DeviceInformation.FindAllAsync(AudioPlaybackConnection.GetDeviceSelector()))).Result;
         Console.WriteLine("Paired audio sources: " + found.Count);
@@ -75,12 +76,15 @@ static class Program
 }
 
 // The Bluetooth "Class of Device" Windows broadcasts.
+enum SpeakerMode { Ready, Off, NeedsRestart, NotAccepted, NoBluetooth }
+
 static class Identity
 {
     const string KeyPath = @"SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters";
     const string BackupPath = @"SOFTWARE\TurntableReceiver";
     const int MajorAudio = 4, MinorLoudspeaker = 5;
     static readonly string[] Names = { "COD Major", "COD Type" };
+    const string AppliedAt = "AppliedAt";
 
     static RegistryKey Open(string path, bool write)
     {
@@ -109,6 +113,7 @@ static class Identity
                     }
             k.SetValue("COD Major", MajorAudio, RegistryValueKind.DWord);
             k.SetValue("COD Type", MinorLoudspeaker, RegistryValueKind.DWord);
+            using (var b = hklm.CreateSubKey(BackupPath)) b.SetValue(AppliedAt, DateTime.UtcNow.Ticks, RegistryValueKind.QWord);
         }
     }
 
@@ -128,6 +133,42 @@ static class Identity
                 }
             }
             hklm.DeleteSubKeyTree(BackupPath, false);
+        }
+    }
+
+    // Whether a turntable can find this PC as a speaker, and if not, why.
+    public static SpeakerMode Mode
+    {
+        get
+        {
+            int cod = LiveClass();
+            if (cod < 0) return SpeakerMode.NoBluetooth;
+            if (LooksLikeSpeaker(cod)) return SpeakerMode.Ready;
+            if (!IsApplied || !IsSet) return SpeakerMode.Off;
+            return RestartedSinceApply ? SpeakerMode.NotAccepted : SpeakerMode.NeedsRestart;
+        }
+    }
+
+    // A Windows or driver update can reset the values while our backup stays.
+    static bool IsSet
+    {
+        get
+        {
+            using (var k = Open(KeyPath, false))
+                return k != null && MajorAudio.Equals(k.GetValue("COD Major")) && MinorLoudspeaker.Equals(k.GetValue("COD Type"));
+        }
+    }
+
+    // Shutting down with Fast Startup does not count: Windows keeps this clock running, and the radio keeps its type.
+    static bool RestartedSinceApply
+    {
+        get
+        {
+            using (var k = Open(BackupPath, false))
+            {
+                object at = k == null ? null : k.GetValue(AppliedAt);
+                return at is long && DateTime.UtcNow.AddMilliseconds(-(double)Native.GetTickCount64()).Ticks > (long)at;
+            }
         }
     }
 
@@ -326,6 +367,7 @@ static class Native
     public delegate bool AuthCallback(IntPtr param, ref AuthParams p);
 
     const string Dll = "bthprops.cpl";
+    [DllImport("kernel32.dll")] public static extern ulong GetTickCount64();
     [DllImport(Dll, SetLastError = true)] public static extern IntPtr BluetoothFindFirstRadio(ref FindRadioParams p, out IntPtr radio);
     [DllImport(Dll)] public static extern bool BluetoothFindRadioClose(IntPtr find);
     [DllImport(Dll, CharSet = CharSet.Unicode)] public static extern uint BluetoothGetRadioInfo(IntPtr radio, ref RadioInfo info);

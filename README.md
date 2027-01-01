@@ -9,6 +9,7 @@ It was made for the **Lenco LS-15** and its *VINYL STREAM* mode, and has only be
 <p>
   <img src="docs/playing.png" width="300" alt="The main window with a spinning record, sound level and volume slider">
   <img src="docs/settings.png" width="300" alt="The settings panel">
+  <img src="docs/setup.png" width="300" alt="The main window warning that the PC is not ready to receive audio, with a Set up this PC button">
 </p>
 
 ## Features
@@ -42,8 +43,8 @@ This creates `TurntableReceiver.exe` in the same folder.
 
 ## First use
 
-1. Open the app, go to settings (the gear) and turn on **Show this PC as a speaker**. Windows asks for administrator rights.
-2. **Restart the PC.**
+1. Open the app. If it says **Not ready to receive audio**, click **Set up this PC** and confirm. Windows asks for administrator rights. This turns on *speaker mode*, [explained below](#speaker-mode-what-changes-on-your-pc).
+2. **Restart the PC** when the app asks, and open the app again. Use *Restart*: with Fast Startup, *Shut down* doesn't fully restart Windows.
 3. Turn off other Bluetooth speakers and headphones nearby, so the turntable doesn't pick those.
 4. In the app, click **Pair turntable**. If another device is already listed, use **Pair another device** in settings.
 5. Switch the turntable to its streaming mode (*VINYL STREAM* on the LS-15) and accept the request in the app.
@@ -51,11 +52,38 @@ This creates `TurntableReceiver.exe` in the same folder.
 
 After that, open the app and switch the turntable to its streaming mode. Closing the window keeps the app running in the tray. To quit, right-click the tray icon and choose **Exit**.
 
-## What it changes on your PC
+<a id="what-it-changes-on-your-pc"></a>
 
-**Show this PC as a speaker** changes the Bluetooth *Class of Device* for the whole PC, so **every** Bluetooth device sees it as a speaker. It sets two [values documented by Microsoft](https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/bluetooth-registry-entries), `COD Major` and `COD Type`, under `HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters`.
+## Speaker mode: what changes on your PC
 
-The app saves the original values first. To put them back, turn the switch off, or choose **Restore and exit** when you quit, and restart the PC. **Do this before you delete the app.**
+**This app changes a Bluetooth setting of Windows itself, and the change stays after you close the app.**
+
+Every Bluetooth device announces what kind of device it is. A PC says "computer", and a turntable that only looks for speakers ignores it. Speaker mode makes your PC say "speaker" instead. No driver is installed or replaced.
+
+| | Speaker mode off (Windows default) | Speaker mode on |
+|---|---|---|
+| Your PC shows up as | a computer | a speaker |
+| The turntable | ignores the PC | can find it and connect |
+| Who sees this | every Bluetooth device | every Bluetooth device |
+
+Good to know:
+
+- **It applies to the whole PC**, not just to this app or your turntable. Phones and other devices also see a speaker, and may show a speaker icon for your PC.
+- **It only changes after you agree.** The app asks first, and Windows then asks for administrator rights.
+- **It needs a restart**, both when you turn it on and when you turn it off.
+- **The app checks the actual state** of your Bluetooth adapter. While the PC isn't ready, the main window says why and what to do.
+
+### Turn it off again
+
+Turn off **Show this PC as a speaker** in settings, or choose **Restore and exit** when you quit. Then restart the PC. This puts back the values the app saved before it changed anything.
+
+**Do this before you delete the app.** Deleting it does not restore the setting.
+
+### Technical details
+
+Speaker mode sets the Bluetooth *Class of Device* with two [values documented by Microsoft](https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/bluetooth-registry-entries): `COD Major` = 4 (audio) and `COD Type` = 5 (loudspeaker), under `HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters`. The original values, if there were any, are kept in `HKLM\SOFTWARE\TurntableReceiver` until you turn speaker mode off.
+
+### Other changes
 
 The app also:
 
@@ -69,7 +97,9 @@ It does not connect to the internet.
 
 | Problem | Try this |
 |---|---|
-| No pairing request | Check that you restarted the PC after step 1, and that other speakers and headphones are off. |
+| "Not ready to receive audio" | Follow the step shown in the app. It tells you whether speaker mode is off, a restart is needed, Bluetooth is off, or the adapter didn't switch. |
+| "The Bluetooth adapter didn't switch" | Your adapter or its driver may not support this change. Update the Bluetooth driver, or try another adapter. |
+| No pairing request | Check that the app doesn't say **Not ready to receive audio**, and that other speakers and headphones are off. |
 | Connected, but no sound | Switch the turntable out of its streaming mode and back. The LS-15 only sends sound when it makes the connection itself. |
 | Sound stops after muting in the Windows volume mixer | Click the mute button in the app to unmute. Windows stops the stream while it is muted there, so the sound can take a few seconds to return. |
 | Setup doesn't finish | Keep the turntable in its streaming mode and click **Finish setup**. |

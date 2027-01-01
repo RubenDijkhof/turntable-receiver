@@ -51,9 +51,9 @@ class MainWindow
     static readonly string Exe = Assembly.GetExecutingAssembly().Location;
 
     readonly Window window;
-    readonly FrameworkElement home, settings, dialog, volumeRow, glow;
-    readonly TextBlock status, detail, volumeText, speakerNote, dialogTitle, dialogText;
-    readonly Button mainButton, pairButton, muteButton, dialogYes, dialogNo, dialogCancel, settingsButton, backButton;
+    readonly FrameworkElement home, settings, dialog, volumeRow, glow, record, warning, level;
+    readonly TextBlock status, detail, volumeText, speakerNote, dialogTitle, dialogText, warningTitle, warningText;
+    readonly Button mainButton, pairButton, muteButton, dialogYes, dialogNo, dialogCancel, settingsButton, backButton, skipButton;
     readonly CheckBox startSwitch, speakerSwitch, askSwitch, sideSwitch;
     readonly ListBox sources;
     readonly Slider volume;
@@ -85,6 +85,10 @@ class MainWindow
     bool settingSwitch;  // the app moves a switch, not the user
     bool exiting;       // a real exit, not closing to the tray
     bool askingToExit;
+    SpeakerMode mode;   // whether the turntable can find this PC
+    bool skipWarning;   // the user chose to continue without speaker mode
+    bool changingMode;
+    int seconds;
     bool hintShown;     // the tray explanation is only needed once
 
     bool playing, rendering;
@@ -103,7 +107,8 @@ class MainWindow
         Get<Image>("Logo").Source = icon.Frames.OrderBy(f => Math.Abs(f.PixelWidth - 40)).First();
 
         home = Get<FrameworkElement>("Home"); settings = Get<FrameworkElement>("Settings"); dialog = Get<FrameworkElement>("Dialog");
-        volumeRow = Get<FrameworkElement>("VolumeRow"); glow = Get<FrameworkElement>("Glow");
+        volumeRow = Get<FrameworkElement>("VolumeRow"); glow = Get<FrameworkElement>("Glow"); record = Get<FrameworkElement>("Record"); warning = Get<FrameworkElement>("Warning");
+        warningTitle = Get<TextBlock>("WarningTitle"); warningText = Get<TextBlock>("WarningText"); skipButton = Get<Button>("SkipButton");
         status = Get<TextBlock>("Status"); detail = Get<TextBlock>("Detail"); volumeText = Get<TextBlock>("VolumeText");
         speakerNote = Get<TextBlock>("SpeakerNote"); dialogTitle = Get<TextBlock>("DialogTitle"); dialogText = Get<TextBlock>("DialogText");
         mainButton = Get<Button>("MainButton"); pairButton = Get<Button>("PairButton"); muteButton = Get<Button>("MuteButton");
@@ -114,12 +119,13 @@ class MainWindow
         spin = Get<RotateTransform>("Spin"); arm = Get<RotateTransform>("Arm");
         glowScale = Get<ScaleTransform>("GlowScale"); settingsSlide = Get<TranslateTransform>("SettingsSlide");
 
-        var level = Get<Canvas>("Level");
+        var canvas = Get<Canvas>("Level");
+        level = canvas;
         for (int i = 0; i < bars.Length; i++)
         {
             bars[i] = new Rectangle { Width = 4, Height = 4, RadiusX = 2, RadiusY = 2, Fill = (Brush)window.FindResource("Accent"), Opacity = 0.2 + 0.8 * i / bars.Length };
             Canvas.SetLeft(bars[i], i * 8);
-            level.Children.Add(bars[i]);
+            canvas.Children.Add(bars[i]);
         }
         ShowLevels();
 
@@ -129,6 +135,7 @@ class MainWindow
         backButton.Click += delegate { ShowSettings(false); };
         mainButton.Click += delegate { MainAction(); };
         pairButton.Click += delegate { TogglePairing(); };
+        skipButton.Click += delegate { skipWarning = true; Render(); mainButton.Focus(); };
         muteButton.Click += delegate { ToggleMute(); };
         volume.ValueChanged += delegate
         {
@@ -161,6 +168,7 @@ class MainWindow
         };
         window.IsVisibleChanged += delegate { StartSpinning(); };
         window.StateChanged += delegate { StartSpinning(); };
+        window.Activated += delegate { if (tray != null) RefreshIdentity(); };
         second.Tick += delegate { Tick(); };
         meter.Tick += delegate { MeterTick(); };
         Render();
@@ -259,6 +267,10 @@ class MainWindow
         m.Log("Listening for the turntable.");
         m.Log("Connected.");
         if (state != "idle") m.wantedId = "a";
+        if (state == "setup") m.mode = SpeakerMode.Off;
+        if (state == "restart") m.mode = SpeakerMode.NeedsRestart;
+        if (state == "driver") m.mode = SpeakerMode.NotAccepted;
+        if (state == "nobluetooth") m.mode = SpeakerMode.NoBluetooth;
         m.Render();
         if (state == "settings") { m.RefreshIdentity(); m.ShowSettings(true); }
         if (state == "dialog") { var t = m.Ask("Pair with Lenco LS-15?", "Only accept this if it is your turntable.\n\nAddress 001122334455", "Pair", "Decline"); }
@@ -335,12 +347,60 @@ class MainWindow
 
     bool IsOpen { get { return connection != null && connection.State == AudioPlaybackConnectionState.Opened; } }
 
+    // Without speaker mode the turntable can't find this PC, so say that before anything else.
+    bool Blocked
+    {
+        get
+        {
+            if (mode == SpeakerMode.Ready || IsOpen || pairingLeft > 0 || settingUp) return false;
+            return !skipWarning || mode == SpeakerMode.NoBluetooth || mode == SpeakerMode.NeedsRestart;
+        }
+    }
+
+    void DescribeProblem(out string title, out string head, out string text, out string button)
+    {
+        title = "Not ready to receive audio";
+        switch (mode)
+        {
+            case SpeakerMode.NoBluetooth:
+                head = "Bluetooth is off or missing";
+                text = "Turn on Bluetooth on this PC, or plug in a Bluetooth adapter.";
+                button = "Open Bluetooth settings";
+                break;
+            case SpeakerMode.NeedsRestart:
+                head = "Step 2 of 2: restart this PC";
+                text = "Speaker mode starts after a restart. Choose Restart, because Shut down may not be enough.";
+                button = "Restart now";
+                break;
+            case SpeakerMode.NotAccepted:
+                head = "The Bluetooth adapter didn't switch";
+                text = "Speaker mode is on, but the adapter still doesn't show up as a speaker. Try updating its driver.";
+                button = "Open Windows Update";
+                break;
+            default:
+                head = "Step 1 of 2: turn on speaker mode";
+                text = "Your turntable only connects to speakers, and this PC doesn't show up as one yet.";
+                button = "Set up this PC";
+                break;
+        }
+    }
+
     void Render()
     {
         var item = Selected;
         bool wanted = item != null && item.Id == wantedId;
         string title, text, button;
-        if (pairingLeft > 0)
+        bool blocked = Blocked;
+        if (blocked)
+        {
+            string head, problem;
+            DescribeProblem(out title, out head, out problem, out button);
+            text = "";
+            warningTitle.Text = head;
+            warningText.Text = problem;
+            skipButton.Visibility = mode == SpeakerMode.Off || mode == SpeakerMode.NotAccepted ? Visibility.Visible : Visibility.Collapsed;
+        }
+        else if (pairingLeft > 0)
         {
             title = "Looking for your turntable";
             text = "Switch it to VINYL STREAM, with other speakers off  \u00B7  " + pairingLeft / 60 + ":" + (pairingLeft % 60).ToString("00");
@@ -356,9 +416,13 @@ class MainWindow
 
         status.Text = title;
         detail.Text = text;
+        detail.Visibility = blocked ? Visibility.Collapsed : Visibility.Visible;
+        warning.Visibility = blocked ? Visibility.Visible : Visibility.Collapsed;
+        level.Visibility = volumeRow.Visibility = blocked ? Visibility.Hidden : Visibility.Visible;
+        record.Opacity = blocked ? 0.35 : 1;
         mainButton.Content = button;
-        mainButton.IsEnabled = !settingUp;
-        mainButton.Style = (Style)window.FindResource((wanted || pairingLeft > 0) ? "Pill" : "Primary");
+        mainButton.IsEnabled = !settingUp && !changingMode;
+        mainButton.Style = (Style)window.FindResource(!blocked && (wanted || pairingLeft > 0) ? "Pill" : "Primary");
         pairButton.Content = pairingLeft > 0 ? "Stop pairing (" + pairingLeft + " s)" : "Pair another device";
         pairButton.IsEnabled = !settingUp;
         if (tray != null) tray.Show(title, button, !settingUp);
@@ -366,6 +430,7 @@ class MainWindow
 
     void MainAction()
     {
+        if (Blocked) { FixMode(); return; }
         if (pairingLeft > 0 || Selected == null) TogglePairing(); else ToggleConnection();
     }
 
@@ -581,28 +646,64 @@ class MainWindow
 
     void RefreshIdentity()
     {
-        bool applied = Identity.IsApplied, speaker = Identity.LooksLikeSpeaker(Identity.LiveClass());
+        bool applied = Identity.IsApplied;
+        var now = Identity.Mode;
         SetSwitch(speakerSwitch, applied);
-        speakerNote.Text = applied != speaker ? "Restart the PC to finish this change."
-            : applied ? "Lets the turntable find it. Other devices see a speaker too." : "The turntable may not find this PC while this is off.";
+        speakerNote.Text = now == SpeakerMode.NoBluetooth ? "Bluetooth is off or missing on this PC."
+            : now == SpeakerMode.NotAccepted ? "The Bluetooth adapter didn't switch. Try updating its driver."
+            : now == SpeakerMode.NeedsRestart || (now == SpeakerMode.Ready && !applied) ? "Restart the PC to finish this change."
+            : now == SpeakerMode.Off ? (applied ? "Windows reset this. Turn it off and on again." : "The turntable can't find this PC while this is off.")
+            : "Lets the turntable find it. Other devices see a speaker too.";
+        if (now == mode) return;
+        mode = now;
+        Render();
     }
 
-    async void ChangeIdentity()
+    async void FixMode()
     {
-        bool undo = Identity.IsApplied;
-        SetSwitch(speakerSwitch, undo);  // stays as it is until Windows confirms
+        BringForward();
+        if (settings.Visibility == Visibility.Visible) ShowSettings(false);
+        try
+        {
+            if (mode == SpeakerMode.NoBluetooth) Process.Start("ms-settings:bluetooth");
+            else if (mode == SpeakerMode.NotAccepted) Process.Start("ms-settings:windowsupdate");
+            else if (mode == SpeakerMode.NeedsRestart) await OfferRestart();
+            else await ChangeMode(false);
+        }
+        catch (Exception ex) { Log("That did not work: " + ex.Message); }
+    }
+
+    async Task OfferRestart()
+    {
+        if (!await Ask("Restart this PC now?", "Save your work in other apps first. Open Turntable Receiver again after the restart.", "Restart now", "Later")) return;
+        Process.Start(new ProcessStartInfo("shutdown.exe", "/r /t 0") { UseShellExecute = false, CreateNoWindow = true });
+    }
+
+    async void ChangeIdentity() { await ChangeMode(Identity.IsApplied); }
+
+    async Task ChangeMode(bool undo)
+    {
+        if (changingMode) return;
+        SetSwitch(speakerSwitch, Identity.IsApplied);  // stays as it is until Windows confirms
         bool go = undo
             ? await Ask("Show this PC as a computer again?", "This puts back the original Bluetooth setting. The turntable may stop finding this PC.\n\nRestart the PC afterwards.", "Change it", "Cancel")
             : await Ask("Show this PC as a speaker?", "Every Bluetooth device will see this PC as a speaker. The original setting is saved, so you can switch back.\n\nRestart the PC afterwards.", "Change it", "Cancel");
         if (!go) return;
+        bool changed = false;
+        changingMode = true;
+        Render();
         try
         {
             int code = await Task.Run(() => RunAsAdmin(undo ? "--undo" : "--apply"));
+            changed = code == 0;
             Log(code != 0 ? "The device type was not changed."
                 : undo ? "Original device type restored. Restart the PC." : "Device type set to speaker. Restart the PC.");
         }
         catch (Win32Exception ex) { Log("Not changed: " + ex.Message); }
+        finally { changingMode = false; }
         RefreshIdentity();
+        Render();
+        if (changed && !undo && mode == SpeakerMode.NeedsRestart) await OfferRestart();
     }
 
     static int RunAsAdmin(string arguments)
@@ -845,6 +946,10 @@ class MainWindow
 
     void Tick()
     {
+        seconds++;
+        if (seconds % 5 == 0) RefreshIdentity();
+        // Started in the tray: Bluetooth has had time to start, so a problem is real.
+        if (seconds == 30 && !window.IsVisible && Blocked) tray.Tell("Not ready to receive audio", "Click here to see what this PC needs.");
         if (pairingLeft > 0)
         {
             pairingLeft--;
